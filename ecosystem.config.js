@@ -93,9 +93,12 @@ function app(name, port, bearerKey, overrides) {
   if (sharedEnv[bearerKey]) env.DOCKHAND_MCP_BEARER = sharedEnv[bearerKey];
   return {
     name,
-    script: '/home/ted/repos/personal/dockhand-mcp/.venv/bin/python',
+    // The release forge-deploy builds (deploy-standard-2026-11 p6b), not this checkout:
+    // current -> releases/<sha>, so a `pm2 restart` after `forge-deploy dockhand-mcp`
+    // picks up the new release. The checkout's .venv is the dev environment.
+    script: '/opt/venvs/dockhand-mcp/current/bin/python',
     args: ['-m', 'dockhand_mcp.server'],
-    cwd: '/home/ted/repos/personal/dockhand-mcp',
+    cwd: '/opt/venvs/dockhand-mcp',
     interpreter: 'none',
     autorestart: true,
     watch: false,

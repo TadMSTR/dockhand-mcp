@@ -367,32 +367,37 @@ dockhand-mcp runs as a **single long-lived HTTP service** under PM2, bound to
 Running it as a persistent process — rather than a per-turn stdio subprocess — is what lets
 its OTel/InfluxDB/NATS telemetry actually flush and centralizes logs under `pm2 logs`.
 
+Both PM2 apps (`dockhand-mcp` on :8505 and `dockhand-mcp-fleet` on :8510) run one venv
+outside the checkout: `/opt/venvs/dockhand-mcp/current/bin/python`, where `current` is a
+symlink to `releases/<commit>`. Each release is a fresh venv built from that commit's
+`uv.lock` with the telemetry extras (`uv sync --frozen --no-dev --no-editable --extra otel
+--extra influxdb --extra nats`), so the checkout can move without changing what runs, and a
+rollback points `current` back at the previous release. On forge, `forge-deploy dockhand-mcp`
+builds the release and moves `current`; a `pm2 restart` of both apps picks it up.
+
 ```bash
-# Clone
-cd ~/repos/personal
-git clone <repo-url> dockhand-mcp
+# Secrets in ~/.secrets/forge.env, read by ecosystem.config.js itself when PM2 loads it
+# (PM2 6.x has no --env-file flag), never stored in the repo:
+#   DOCKHAND_API_TOKEN         — Dockhand API token (UI: Settings → API Tokens)
+#   DOCKHAND_MCP_BEARER        — token scoped-mcp presents to dockhand-mcp (>= 16 chars)
+#   DOCKHAND_MCP_FLEET_BEARER  — the same, for dockhand-mcp-fleet
+#                                Generate: python3 -c "import secrets; print(secrets.token_hex(32))"
+#   OTEL_EXPORTER_OTLP_ENDPOINT / INFLUXDB_URL / INFLUXDB_TOKEN — telemetry (optional)
 
-# Install (the package is under src/ since 0.8.0; re-run this after any pull that
-# moves files, because an editable install records paths)
-cd dockhand-mcp
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[influxdb,otel,nats]"
-
-# Secrets in ~/.secrets/forge.env (injected via --env-file, never in the repo):
-#   DOCKHAND_API_TOKEN   — Dockhand API token (UI: Settings → API Tokens)
-#   DOCKHAND_MCP_BEARER  — token scoped-mcp presents to THIS endpoint (>= 16 chars).
-#                          Generate: python3 -c "import secrets; print(secrets.token_hex(32))"
-#   OTEL_EXPORTER_OTLP_ENDPOINT / INFLUXDB_URL / INFLUXDB_TOKEN / NATS_URL — telemetry (optional)
-
-# Start (ecosystem.config.js sets MCP_TRANSPORT=http and binds 127.0.0.1:8505)
-pm2 start ecosystem.config.js --env-file ~/.secrets/forge.env
+# Create or re-create one app (a change to ecosystem.config.js needs this, not a restart:
+# PM2 caches the script path and env). Run it from a clean environment, because PM2 copies
+# the calling shell's environment into the process:
+pm2 delete dockhand-mcp
+env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin pm2 start ecosystem.config.js --only dockhand-mcp
 pm2 save
 
-# Verify: listening loopback-only, unauth rejected, bearer accepted
+# Verify: listening loopback-only, unauth rejected
 ss -tlnp | grep 127.0.0.1:8505
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8505/mcp   # 401
 ```
+
+For development, `uv sync --frozen --extra dev --extra otel --extra influxdb --extra nats`
+builds the checkout's `.venv`.
 
 **scoped-mcp cutover** (sysadmin) — point the manifest at the HTTP service instead of spawning
 a subprocess:
