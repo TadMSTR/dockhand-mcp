@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **Both PM2 apps (`dockhand-mcp`, `dockhand-mcp-fleet`) run from a release venv outside the
+  checkout**: `/opt/venvs/dockhand-mcp/current`, which points at `releases/<commit>`, a venv
+  built from that commit's `uv.lock`.
+- `filelock` 4.7.0 (dev dependency) for the CI dependency audit.
+
 ## [0.9.0] — 2026-11-15
 
 ### Changed
